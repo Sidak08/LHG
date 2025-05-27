@@ -8,6 +8,7 @@ import io
 import subprocess
 import gradio as gr
 from pathlib import Path
+import importlib.util
 
 # Ensure we have manim installed
 try:
@@ -109,6 +110,30 @@ def render_manim_scene(project_zip, main_file, scene_name, quality):
         except Exception as e:
             return "error", f"Unexpected error: {str(e)}"
 
+# Function to launch storage test
+def launch_storage_test():
+    script_dir = Path(__file__).parent.absolute()
+    storage_test_path = os.path.join(script_dir, "persistent_storage_test.py")
+    
+    if os.path.exists(storage_test_path):
+        try:
+            # Load the storage test module
+            spec = importlib.util.spec_from_file_location("persistent_storage_test", storage_test_path)
+            storage_test = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(storage_test)
+            
+            # Create and launch the interface
+            if hasattr(storage_test, 'create_interface'):
+                interface = storage_test.create_interface()
+                interface.launch(inbrowser=True)
+                return "Storage test launched in a new tab!"
+            else:
+                return "Error: Storage test module found but create_interface function is missing."
+        except Exception as e:
+            return f"Error launching storage test: {str(e)}"
+    else:
+        return f"Error: Storage test script not found at {storage_test_path}"
+
 # Create Gradio interface
 def gradio_render(project_zip, main_file, scene_name, quality):
     if not project_zip:
@@ -117,25 +142,49 @@ def gradio_render(project_zip, main_file, scene_name, quality):
     status, result = render_manim_scene(project_zip, main_file, scene_name, quality)
     return status, result
 
-demo = gr.Interface(
-    fn=gradio_render,
-    inputs=[
-        gr.Textbox(label="Project ZIP (base64)"),
-        gr.Textbox(label="Main File"),
-        gr.Textbox(label="Scene Name"),
-        gr.Radio(
-            choices=["low_quality", "medium_quality", "high_quality"],
-            value="medium_quality",
-            label="Quality"
-        ),
-    ],
-    outputs=[
-        gr.Textbox(label="Status"),
-        gr.Textbox(label="Result (base64 video or error message)")
-    ],
-    title="Manim Renderer",
-    description="Render Manim scenes from uploaded project files."
-)
+# Define blocks interface for more flexibility
+with gr.Blocks(title="Manim Renderer") as demo:
+    gr.Markdown("# Manim Renderer")
+    gr.Markdown("Render Manim scenes from uploaded project files.")
+    
+    # Add storage test button
+    with gr.Row():
+        storage_test_btn = gr.Button("Test Persistent Storage", variant="secondary")
+        storage_test_output = gr.Textbox(label="Storage Test Result", visible=False)
+    
+    storage_test_btn.click(
+        fn=launch_storage_test,
+        inputs=[],
+        outputs=storage_test_output
+    )
+    
+    # Main rendering interface
+    with gr.Row():
+        with gr.Column():
+            project_zip = gr.Textbox(label="Project ZIP (base64)")
+            main_file = gr.Textbox(label="Main File")
+            scene_name = gr.Textbox(label="Scene Name")
+            quality = gr.Radio(
+                choices=["low_quality", "medium_quality", "high_quality"],
+                value="medium_quality",
+                label="Quality"
+            )
+            render_btn = gr.Button("Render Scene", variant="primary")
+            
+        with gr.Column():
+            status = gr.Textbox(label="Status")
+            result = gr.Textbox(label="Result (base64 video or error message)")
+    
+    render_btn.click(
+        fn=gradio_render,
+        inputs=[project_zip, main_file, scene_name, quality],
+        outputs=[status, result]
+    )
 
 if __name__ == "__main__":
     demo.launch()
+    
+    # Check if persistent storage test exists
+    script_dir = Path(__file__).parent.absolute()
+    if not os.path.exists(os.path.join(script_dir, "persistent_storage_test.py")):
+        print("Warning: persistent_storage_test.py not found. Storage test button will not work.")
